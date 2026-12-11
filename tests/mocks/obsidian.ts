@@ -1,4 +1,4 @@
-export { getAllTags, setIcon, TFile } from 'commons/testing/obsidian-mock';
+export { getAllTags, setIcon, TFile, WorkspaceSplit } from 'commons/testing/obsidian-mock';
 
 export class App {}
 

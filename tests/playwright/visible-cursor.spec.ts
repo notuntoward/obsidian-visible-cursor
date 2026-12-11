@@ -49,6 +49,50 @@ test('block cursor has reasonable width on normal text', async ({ page }) => {
 	expect((result.rect as HarnessRect).width).toBeGreaterThanOrEqual(result.defaultWidth * 0.5);
 });
 
+test('block cursor follows a heading marker revealed after focus returns', async ({ page }) => {
+	await page.evaluate(() => {
+		const h = window.__visibleCursorHarness!;
+		h.setDoc('# Getting rid of a visual glitch', 2);
+		h.setHighlight(0, 2, 'transparent');
+		const style = document.createElement('style');
+		style.textContent = '.visible-cursor-harness .cm-line { font: bold 28px sans-serif } .hide-heading-syntax .cm-highlight { font-size: 4px }';
+		document.head.appendChild(style);
+		document.querySelector('.visible-cursor-harness')!.classList.add('hide-heading-syntax');
+		const button = document.createElement('button');
+		button.textContent = 'Modal';
+		document.body.appendChild(button);
+	});
+	await page.locator('button').click();
+	await page.locator('.cm-content').focus();
+	await page.evaluate(() => window.__visibleCursorHarness!.setCursor(2));
+	await expect(page.locator('.visible-cursor-element')).toHaveText('G');
+	await page.waitForTimeout(100);
+	const initialCell = await page.evaluate(() => {
+		const view = window.__visibleCursorHarness!.getView() as import('@codemirror/view').EditorView;
+		return view.coordsAtPos(2, 1)!.left;
+	});
+
+	// Live Preview can reveal the heading marker after the focus measurement.
+	await page.locator('.visible-cursor-harness').evaluate(el => {
+		el.classList.remove('hide-heading-syntax');
+	});
+	await page.waitForTimeout(250);
+	const beforeRedraw = await page.locator('.cm-editor').screenshot();
+	const geometry = await page.evaluate(() => {
+		const h = window.__visibleCursorHarness!;
+		const view = h.getView() as import('@codemirror/view').EditorView;
+		return { cursor: h.getCustomCursorRect(), cell: view.coordsAtPos(2, 1)?.left, doc: h.getDoc() };
+	});
+	expect(geometry.cell! - initialCell, 'heading marker must shift the text').toBeGreaterThan(2);
+	await page.evaluate(() => window.__visibleCursorHarness!.setCursor(2));
+	await page.waitForTimeout(150);
+	const afterRedraw = await page.locator('.cm-editor').screenshot();
+
+	expect(beforeRedraw.equals(afterRedraw), 'heading pixels should not change on a redundant redraw').toBe(true);
+	expect(Math.abs(geometry.cursor!.left - geometry.cell!)).toBeLessThan(1);
+	expect(geometry.doc).toBe('# Getting rid of a visual glitch');
+});
+
 for (const theme of ['light', 'dark']) {
 	test(`adaptive outline follows local contrast in ${theme} mode without resizing the cursor`, async ({ page }) => {
 		await page.evaluate(theme => {
@@ -360,6 +404,11 @@ test('emacs.moveToBeginning on soft-wrapped line sets blockWrapState for visual 
 	// cursor top should match the visual-line-start top (assoc=1 coords),
 	// not be on the line above
 	expect(cursorRect!.top).toBeCloseTo(result.expectedTop, 0);
+
+	await page.locator('.cm-editor').evaluate(el => el.classList.add('test-layout-change'));
+	await page.waitForTimeout(100);
+	const remeasured = await page.evaluate(() => window.__visibleCursorHarness!.getCustomCursorRect());
+	expect(remeasured!.top).toBeCloseTo(result.expectedTop, 0);
 });
 
 test('block cursor on soft-wrap boundary with assoc=1 renders on the continuation line and displays the correct character', async ({ page }) => {

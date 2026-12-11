@@ -215,6 +215,7 @@ export class CustomCursorViewPlugin {
   private lastCursorViewportTop: number | null = null;
   private lastCursorViewportLeft: number | null = null;
   private lastCursorDocPos: number | null = null;
+  private homeWrapPos: number | null = null;
   private docChangedInUpdate = false;
   private outlineVisible = false;
   private cancelOutlineFrame: (() => void) | null = null;
@@ -247,6 +248,7 @@ export class CustomCursorViewPlugin {
         });
         if (externalChange) {
           this.editorBackground = null;
+          this.view.requestMeasure(this.buildMeasureReq());
           this.scheduleOutline();
         }
       });
@@ -398,6 +400,7 @@ export class CustomCursorViewPlugin {
 
   update(update: ViewUpdate) {
     this.docChangedInUpdate = update.docChanged;
+    if (update.docChanged || update.selectionSet) this.homeWrapPos = null;
 
     if (
       update.selectionSet &&
@@ -626,10 +629,16 @@ export class CustomCursorViewPlugin {
               const ca = view.coordsAtPos(pos, 1);
               const isSoftWrapBoundary =
                 !!(cb && ca && Math.abs(cb.top - ca.top) > view.defaultLineHeight * 0.3);
+              this.homeWrapPos = isSoftWrapBoundary ? pos : null;
               assocForCoords = isSoftWrapBoundary ? 1 : (sel.assoc || -1);
               forceCoordAPI = true;
             } else if (lastEvent === "end") {
+              this.homeWrapPos = null;
               assocForCoords = -1;
+              forceCoordAPI = true;
+            } else if (this.homeWrapPos === pos) {
+              // Later layout measurements must retain Home's visual-line side.
+              assocForCoords = 1;
               forceCoordAPI = true;
             } else {
               // Default: sel.assoc.  Click, multi-char jumps, etc. all
